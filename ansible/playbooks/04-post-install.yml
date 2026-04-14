@@ -1,0 +1,211 @@
+---
+# =============================================================================
+# 04-post-install.yml — pos-instalacao, validacao e exibicao de informacoes
+#
+# Executa em: k3s_server (validacoes via kubectl) + k3s_agents (health checks)
+# Idempotente: apenas leitura e configuracoes nao destrutivas
+# =============================================================================
+
+- name: "Pos-instalacao: validar cluster e exibir informacoes de acesso"
+  hosts: k3s_server
+  become: true
+  gather_facts: true
+
+  tasks:
+
+    # -------------------------------------------------------------------------
+    # Kubeconfig para o usuario ubuntu
+    # -------------------------------------------------------------------------
+
+    - name: "Post-install | Garantir diretorio ~/.kube existe para ubuntu"
+      ansible.builtin.file:
+        path: "{{ k3s_kube_dir }}"
+        state: directory
+        owner: ubuntu
+        group: ubuntu
+        mode: "0700"
+      tags:
+        - post_install
+
+    - name: "Post-install | Copiar kubeconfig para ~/.kube/config do usuario ubuntu"
+      ansible.builtin.copy:
+        src: "{{ k3s_kubeconfig }}"
+        dest: "{{ k3s_kube_dir }}/config"
+        remote_src: true
+        owner: ubuntu
+        group: ubuntu
+        mode: "0600"
+      tags:
+        - post_install
+
+    # -------------------------------------------------------------------------
+    # Validacao do cluster
+    # -------------------------------------------------------------------------
+
+    - name: "Post-install | Aguardar todos os nos estarem Ready"
+      ansible.builtin.command:
+        cmd: >
+          kubectl get nodes
+          --no-headers
+          --kubeconfig={{ k3s_kubeconfig }}
+      register: all_nodes
+      retries: 20
+      delay: 15
+      until: >
+        all_nodes.stdout_lines | length >= (groups['k3s_server'] | length + groups['k3s_agents'] | length) and
+        all_nodes.stdout_lines | select('search', 'NotReady') | list | length == 0
+      changed_when: false
+      failed_when: >
+        all_nodes.rc != 0 or
+        all_nodes.stdout_lines | select('search', 'NotReady') | list | length > 0
+      tags:
+        - post_install
+        - validate
+
+    - name: "Post-install | Listar todos os nos com detalhes"
+      ansible.builtin.command:
+        cmd: kubectl get nodes -o wide --kubeconfig={{ k3s_kubeconfig }}
+      register: nodes_wide
+      changed_when: false
+      tags:
+        - post_install
+
+    - name: "Post-install | Status dos nos"
+      ansible.builtin.debug:
+        msg: "{{ nodes_wide.stdout_lines }}"
+      tags:
+        - post_install
+
+    - name: "Post-install | Exibir versao do K3s"
+      ansible.builtin.command:
+        cmd: k3s --version
+      register: k3s_version_output
+      changed_when: false
+      tags:
+        - post_install
+
+    - name: "Post-install | Versao K3s"
+      ansible.builtin.debug:
+        msg: "{{ k3s_version_output.stdout }}"
+      tags:
+        - post_install
+
+    - name: "Post-install | Listar todos os pods em todos os namespaces"
+      ansible.builtin.command:
+        cmd: kubectl get pods -A --kubeconfig={{ k3s_kubeconfig }}
+      register: all_pods
+      changed_when: false
+      tags:
+        - post_install
+
+    - name: "Post-install | Status dos pods do sistema"
+      ansible.builtin.debug:
+        msg: "{{ all_pods.stdout_lines }}"
+      tags:
+        - post_install
+
+    - name: "Post-install | Verificar componentes criticos do sistema"
+      ansible.builtin.command:
+        cmd: >
+          kubectl get pods -n kube-system
+          --no-headers
+          --kubeconfig={{ k3s_kubeconfig }}
+      register: system_pods
+      changed_when: false
+      tags:
+        - post_install
+        - validate
+
+    - name: "Post-install | Exibir componentes kube-system"
+      ansible.builtin.debug:
+        msg: "{{ system_pods.stdout_lines }}"
+      tags:
+        - post_install
+
+    # -------------------------------------------------------------------------
+    # Verificar Traefik (se habilitado)
+    # -------------------------------------------------------------------------
+
+    - name: "Post-install | Verificar Traefik IngressController"
+      ansible.builtin.command:
+        cmd: >
+          kubectl get pods -n kube-system -l app.kubernetes.io/name=traefik
+          --no-headers
+          --kubeconfig={{ k3s_kubeconfig }}
+      register: traefik_status
+      changed_when: false
+      failed_when: false
+      when: not (k3s_disable_traefik | default(false))
+      tags:
+        - post_install
+
+    - name: "Post-install | Status Traefik"
+      ansible.builtin.debug:
+        msg: "{{ traefik_status.stdout_lines | default(['Traefik desabilitado ou nao encontrado']) }}"
+      when: not (k3s_disable_traefik | default(false))
+      tags:
+        - post_install
+
+    # -------------------------------------------------------------------------
+    # Mensagem final
+    # -------------------------------------------------------------------------
+
+    - name: "Post-install | Exibir informacoes de acesso ao cluster"
+      ansible.builtin.debug:
+        msg:
+          - "=========================================================="
+          - "  Cluster K3s provisionado com sucesso!"
+          - "=========================================================="
+          - "  Lab ID:       {{ lab_id }}"
+          - "  Environment:  {{ environment }}"
+          - "  Cluster:      {{ cluster_name | default('k3s-lab-vmware') }}"
+          - "  API Endpoint: https://{{ ansible_host }}:{{ k3s_api_port }}"
+          - "  Kubeconfig:   {{ k3s_kube_dir }}/config"
+          - ""
+          - "  Para acessar o cluster a partir desta maquina:"
+          - "    ssh ubuntu@{{ ansible_host }}"
+          - "    kubectl get nodes"
+          - ""
+          - "  Para copiar o kubeconfig para sua maquina local:"
+          - "    scp -i ~/.ssh/id_ed25519_vsphere ubuntu@{{ ansible_host }}:{{ k3s_kube_dir }}/config ~/.kube/k3s-lab-vmware"
+          - "    export KUBECONFIG=~/.kube/k3s-lab-vmware"
+          - "    kubectl get nodes"
+          - "=========================================================="
+      tags:
+        - post_install
+
+
+# ============================================================================
+# Validacao nos agents
+# ============================================================================
+
+- name: "Pos-instalacao: health check nos agents"
+  hosts: k3s_agents
+  become: true
+  gather_facts: false
+
+  tasks:
+
+    - name: "Post-install | Verificar servico k3s-agent nos agents"
+      ansible.builtin.systemd:
+        name: k3s-agent
+      register: k3s_agent_service_status
+      tags:
+        - post_install
+        - validate
+
+    - name: "Post-install | Status do servico k3s-agent"
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }}: k3s-agent esta
+          {{ k3s_agent_service_status.status.ActiveState | default('desconhecido') }}
+      tags:
+        - post_install
+
+    - name: "Post-install | Falhar se k3s-agent nao estiver ativo"
+      ansible.builtin.fail:
+        msg: "Servico k3s-agent nao esta rodando em {{ inventory_hostname }}. Estado: {{ k3s_agent_service_status.status.ActiveState }}"
+      when: k3s_agent_service_status.status.ActiveState != "active"
+      tags:
+        - post_install
+        - validate

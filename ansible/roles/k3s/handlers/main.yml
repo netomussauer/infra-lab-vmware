@@ -1,0 +1,23 @@
+---
+# =============================================================================
+# handlers/main.yml — handlers da role k3s
+# Executados apenas quando notificados por tasks com changed_when: true
+# =============================================================================
+
+- name: "reload systemd"
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: "restart k3s-server"
+  ansible.builtin.systemd:
+    name: k3s
+    state: restarted
+    enabled: true
+  listen: "restart k3s-server"
+
+- name: "restart k3s-agent"
+  ansible.builtin.systemd:
+    name: k3s-agent
+    state: restarted
+    enabled: true
+  listen: "restart k3s-agent"

@@ -1,0 +1,56 @@
+# Terraform state
+*.tfstate
+*.tfstate.*
+*.tfstate.backup
+.terraform/
+.terraform.lock.hcl
+
+# Terraform plan
+tfplan.binary
+tfplan.json
+
+# Terraform variable files com valores reais (nunca commitar)
+terraform.tfvars
+*.auto.tfvars
+
+# Ansible
+*.retry
+.ansible_cache/
+hosts.yml
+
+# Chaves e certificados
+*.pem
+*.key
+*.crt
+id_rsa
+id_rsa.pub
+id_ed25519
+id_ed25519.pub
+id_*
+
+# Variáveis de ambiente
+.env
+.env.*
+*.env
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editors
+.vscode/settings.json
+.idea/
+*.swp
+*.swo
+*~
+
+# Logs
+*.log

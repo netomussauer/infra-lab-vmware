@@ -1,0 +1,19 @@
+---
+# =============================================================================
+# vars/main.yml — variaveis de alta precedencia da role k3s
+# Nao devem ser sobrescritas em condicoes normais
+# =============================================================================
+
+# URL do script de instalacao oficial do K3s
+k3s_install_script_url: "https://get.k3s.io"
+
+# Caminhos dos arquivos K3s no sistema
+k3s_binary: "/usr/local/bin/k3s"
+k3s_server_config_file: "/etc/rancher/k3s/config.yaml"
+k3s_kubeconfig: "/etc/rancher/k3s/k3s.yaml"
+k3s_token_file: "/var/lib/rancher/k3s/server/node-token"
+k3s_install_script_path: "/tmp/k3s-install.sh"
+
+# Servicos systemd
+k3s_server_service: "k3s"
+k3s_agent_service: "k3s-agent"

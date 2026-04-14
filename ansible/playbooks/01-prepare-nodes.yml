@@ -1,0 +1,228 @@
+---
+# =============================================================================
+# 01-prepare-nodes.yml — preparacao base de todos os nos K3s
+#
+# Executa em: todos os hosts (k3s_server + k3s_agents)
+# Idempotente: seguro de re-executar sem efeitos colaterais
+# =============================================================================
+
+- name: "Preparar todos os nos para K3s"
+  hosts: all
+  become: true
+  gather_facts: true
+
+  handlers:
+    - name: "apply sysctl"
+      ansible.posix.sysctl:
+        sysctl_file: /etc/sysctl.d/99-k3s.conf
+        reload: true
+
+    - name: "restart chrony"
+      ansible.builtin.systemd:
+        name: chrony
+        state: restarted
+        enabled: true
+
+  tasks:
+
+    # -------------------------------------------------------------------------
+    # Pacotes base
+    # -------------------------------------------------------------------------
+
+    - name: "Prepare | Atualizar cache APT"
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+      tags:
+        - prepare
+        - packages
+
+    - name: "Prepare | Instalar pacotes base"
+      ansible.builtin.apt:
+        name: "{{ base_packages }}"
+        state: present
+      tags:
+        - prepare
+        - packages
+
+    # -------------------------------------------------------------------------
+    # Swap — K3s/Kubernetes nao suporta swap habilitado
+    # -------------------------------------------------------------------------
+
+    - name: "Prepare | Desabilitar swap imediatamente"
+      ansible.builtin.command:
+        cmd: swapoff -a
+      changed_when: ansible_swaptotal_mb > 0
+      failed_when: false
+      tags:
+        - prepare
+        - swap
+
+    - name: "Prepare | Remover swap do /etc/fstab (idempotente)"
+      ansible.builtin.replace:
+        path: /etc/fstab
+        regexp: '^([^#].*\s+swap\s+.*)$'
+        replace: '# \1'
+        backup: true
+      tags:
+        - prepare
+        - swap
+
+    - name: "Prepare | Criar unit systemd para garantir swap off no boot"
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/disable-swap.service
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Disable swap at boot (required for K3s/Kubernetes)
+          After=local-fs.target
+
+          [Service]
+          Type=oneshot
+          ExecStart=/sbin/swapoff -a
+          RemainAfterExit=yes
+
+          [Install]
+          WantedBy=multi-user.target
+      register: disable_swap_unit
+      tags:
+        - prepare
+        - swap
+
+    - name: "Prepare | Habilitar e iniciar servico disable-swap"
+      ansible.builtin.systemd:
+        name: disable-swap
+        enabled: true
+        state: started
+        daemon_reload: true
+      when: disable_swap_unit is changed
+      tags:
+        - prepare
+        - swap
+
+    # -------------------------------------------------------------------------
+    # Modulos de kernel — necessarios para containerd e Flannel
+    # -------------------------------------------------------------------------
+
+    - name: "Prepare | Criar arquivo /etc/modules-load.d/k3s.conf"
+      ansible.builtin.copy:
+        dest: /etc/modules-load.d/k3s.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          overlay
+          br_netfilter
+      tags:
+        - prepare
+        - kernel
+
+    - name: "Prepare | Carregar modulos de kernel necessarios"
+      community.general.modprobe:
+        name: "{{ item }}"
+        state: present
+      loop: "{{ kernel_modules }}"
+      tags:
+        - prepare
+        - kernel
+
+    # -------------------------------------------------------------------------
+    # sysctl — parametros de rede para Kubernetes
+    # -------------------------------------------------------------------------
+
+    - name: "Prepare | Configurar parametros sysctl para K3s"
+      ansible.posix.sysctl:
+        name: "{{ item.key }}"
+        value: "{{ item.value | string }}"
+        sysctl_file: /etc/sysctl.d/99-k3s.conf
+        state: present
+        reload: true
+      loop: "{{ sysctl_params | dict2items }}"
+      tags:
+        - prepare
+        - sysctl
+
+    # -------------------------------------------------------------------------
+    # NTP — sincronizacao de tempo (obrigatoria para etcd/TLS)
+    # -------------------------------------------------------------------------
+
+    - name: "Prepare | Instalar chrony para sincronizacao NTP"
+      ansible.builtin.apt:
+        name: chrony
+        state: present
+      tags:
+        - prepare
+        - ntp
+
+    - name: "Prepare | Configurar servidores NTP no chrony"
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/../templates/chrony.conf.j2"
+        dest: /etc/chrony/chrony.conf
+        owner: root
+        group: root
+        mode: "0644"
+        backup: true
+      notify: "restart chrony"
+      failed_when: false
+      tags:
+        - prepare
+        - ntp
+
+    - name: "Prepare | Garantir chrony habilitado e rodando"
+      ansible.builtin.systemd:
+        name: chrony
+        state: started
+        enabled: true
+      tags:
+        - prepare
+        - ntp
+
+    # -------------------------------------------------------------------------
+    # Timezone
+    # -------------------------------------------------------------------------
+
+    - name: "Prepare | Configurar timezone"
+      community.general.timezone:
+        name: "{{ timezone }}"
+      tags:
+        - prepare
+        - timezone
+
+    # -------------------------------------------------------------------------
+    # Validacao final
+    # -------------------------------------------------------------------------
+
+    - name: "Prepare | Verificar que swap esta desabilitado"
+      ansible.builtin.command:
+        cmd: swapon --show
+      register: swap_check
+      changed_when: false
+      failed_when: swap_check.stdout | length > 0
+      tags:
+        - prepare
+        - validate
+
+    - name: "Prepare | Verificar modulos de kernel carregados"
+      ansible.builtin.command:
+        cmd: "lsmod"
+      register: lsmod_output
+      changed_when: false
+      failed_when: >
+        'overlay' not in lsmod_output.stdout or
+        'br_netfilter' not in lsmod_output.stdout
+      tags:
+        - prepare
+        - validate
+
+    - name: "Prepare | Exibir resumo da preparacao"
+      ansible.builtin.debug:
+        msg:
+          - "No {{ inventory_hostname }} preparado com sucesso"
+          - "OS: {{ ansible_distribution }} {{ ansible_distribution_version }}"
+          - "Kernel: {{ ansible_kernel }}"
+          - "Memoria: {{ ansible_memtotal_mb }} MB"
+          - "Timezone: {{ timezone }}"
+      tags:
+        - prepare

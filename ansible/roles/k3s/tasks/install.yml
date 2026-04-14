@@ -1,0 +1,104 @@
+---
+# =============================================================================
+# tasks/install.yml — instalacao idempotente do K3s (server ou agent)
+# =============================================================================
+
+- name: "K3s install | Verificar se K3s ja esta instalado"
+  ansible.builtin.stat:
+    path: "{{ k3s_binary }}"
+  register: k3s_binary_stat
+  tags:
+    - k3s_install
+
+- name: "K3s install | Exibir versao instalada (se existir)"
+  ansible.builtin.command:
+    cmd: "{{ k3s_binary }} --version"
+  register: k3s_installed_version
+  changed_when: false
+  failed_when: false
+  when: k3s_binary_stat.stat.exists
+  tags:
+    - k3s_install
+
+- name: "K3s install | Baixar script de instalacao"
+  ansible.builtin.get_url:
+    url: "{{ k3s_install_script_url }}"
+    dest: "{{ k3s_install_script_path }}"
+    mode: "0755"
+    force: false
+  register: k3s_script_download
+  tags:
+    - k3s_install
+
+# -----------------------------------------------------------------------
+# Instalacao do K3s SERVER
+# Usa --cluster-init para habilitar embedded etcd (HA)
+# O parametro creates: garante idempotencia — nao reinstala se ja existir
+# -----------------------------------------------------------------------
+
+- name: "K3s install | Instalar K3s server"
+  ansible.builtin.shell:
+    cmd: "{{ k3s_install_script_path }}"
+    creates: "{{ k3s_binary }}"
+  environment:
+    INSTALL_K3S_VERSION: "{{ k3s_version }}"
+    INSTALL_K3S_EXEC: >-
+      server
+      {{ '--cluster-init' if k3s_cluster_init else '' }}
+      {{ '--disable=' + k3s_disable | join(',') if k3s_disable | length > 0 else '' }}
+      {{ '--flannel-backend=' + k3s_flannel_backend }}
+      {{ k3s_server_extra_args }}
+  when:
+    - k3s_exec_mode == "server"
+    - not k3s_binary_stat.stat.exists
+  notify:
+    - reload systemd
+    - restart k3s-server
+  changed_when: true
+  tags:
+    - k3s_install
+
+# -----------------------------------------------------------------------
+# Instalacao do K3s AGENT
+# Requer K3S_URL e K3S_TOKEN injetados pelo playbook 03-join-agents.yml
+# via set_fact antes de invocar esta role
+# -----------------------------------------------------------------------
+
+- name: "K3s install | Instalar K3s agent"
+  ansible.builtin.shell:
+    cmd: "{{ k3s_install_script_path }}"
+    creates: "{{ k3s_binary }}"
+  environment:
+    INSTALL_K3S_VERSION: "{{ k3s_version }}"
+    INSTALL_K3S_EXEC: "agent {{ k3s_agent_extra_args }}"
+    K3S_URL: "{{ k3s_server_url }}"
+    K3S_TOKEN: "{{ k3s_node_token }}"
+  when:
+    - k3s_exec_mode == "agent"
+    - not k3s_binary_stat.stat.exists
+  notify:
+    - reload systemd
+    - restart k3s-agent
+  changed_when: true
+  tags:
+    - k3s_install
+
+- name: "K3s install | Garantir servico k3s-server habilitado e rodando"
+  ansible.builtin.systemd:
+    name: "{{ k3s_server_service }}"
+    state: started
+    enabled: true
+    daemon_reload: true
+  when: k3s_exec_mode == "server"
+  tags:
+    - k3s_install
+
+- name: "K3s install | Garantir servico k3s-agent habilitado e rodando"
+  ansible.builtin.systemd:
+    name: "{{ k3s_agent_service }}"
+    state: started
+    enabled: true
+    daemon_reload: true
+  when: k3s_exec_mode == "agent"
+  tags:
+    - k3s_install

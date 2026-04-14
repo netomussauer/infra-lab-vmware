@@ -1,0 +1,145 @@
+---
+# =============================================================================
+# 03-join-agents.yml — adiciona os nos agent ao cluster K3s
+#
+# Executa em: k3s_agents
+# Pre-requisito: 02-install-k3s-server.yml deve ter sido executado com sucesso
+# Idempotente: verifica se o agent ja esta no cluster antes de juntar
+# =============================================================================
+
+- name: "Adicionar agents ao cluster K3s"
+  hosts: k3s_agents
+  become: true
+  gather_facts: true
+  serial: 1  # Juntar um agent por vez para evitar race conditions
+
+  pre_tasks:
+
+    # -------------------------------------------------------------------------
+    # Obter token do server (via hostvars ou lendo diretamente)
+    # -------------------------------------------------------------------------
+
+    - name: "K3s Agent | Verificar se token esta disponivel via hostvars"
+      ansible.builtin.set_fact:
+        k3s_token_available: >-
+          {{ hostvars[groups['k3s_server'][0]]['k3s_node_token'] is defined }}
+      tags:
+        - always
+
+    - name: "K3s Agent | Ler token do servidor K3s diretamente"
+      ansible.builtin.slurp:
+        src: "{{ k3s_server_token_file }}"
+      register: k3s_token_raw_from_server
+      delegate_to: "{{ groups['k3s_server'][0] }}"
+      when: not k3s_token_available
+      tags:
+        - always
+
+    - name: "K3s Agent | Definir token a partir do servidor (leitura direta)"
+      ansible.builtin.set_fact:
+        k3s_node_token: "{{ k3s_token_raw_from_server.content | b64decode | trim }}"
+      when: not k3s_token_available
+      tags:
+        - always
+
+    - name: "K3s Agent | Definir token a partir do hostvars (do playbook anterior)"
+      ansible.builtin.set_fact:
+        k3s_node_token: "{{ hostvars[groups['k3s_server'][0]]['k3s_node_token'] }}"
+      when: k3s_token_available
+      tags:
+        - always
+
+    - name: "K3s Agent | Definir URL do servidor K3s"
+      ansible.builtin.set_fact:
+        k3s_server_url: "https://{{ hostvars[groups['k3s_server'][0]]['ansible_host'] }}:{{ k3s_api_port }}"
+        k3s_exec_mode: "agent"
+      tags:
+        - always
+
+    - name: "K3s Agent | Verificar conectividade com o servidor (porta 6443)"
+      ansible.builtin.wait_for:
+        host: "{{ hostvars[groups['k3s_server'][0]]['ansible_host'] }}"
+        port: "{{ k3s_api_port }}"
+        state: started
+        timeout: 60
+      tags:
+        - k3s_agents
+
+    # -------------------------------------------------------------------------
+    # Verificar se este agent ja esta no cluster (idempotencia)
+    # -------------------------------------------------------------------------
+
+    - name: "K3s Agent | Verificar se agent ja esta registrado no cluster"
+      ansible.builtin.command:
+        cmd: >
+          kubectl get node {{ ansible_hostname }}
+          --no-headers
+          --kubeconfig={{ k3s_kubeconfig }}
+      register: agent_already_registered
+      changed_when: false
+      failed_when: false
+      delegate_to: "{{ groups['k3s_server'][0] }}"
+      tags:
+        - k3s_agents
+
+    - name: "K3s Agent | Status de registro atual"
+      ansible.builtin.debug:
+        msg: >-
+          {{ ansible_hostname }}:
+          {{ 'ja registrado no cluster' if 'Ready' in (agent_already_registered.stdout | default('')) else 'ainda nao registrado' }}
+      tags:
+        - k3s_agents
+
+  roles:
+    - role: k3s
+      when: "'Ready' not in (agent_already_registered.stdout | default(''))"
+      tags:
+        - k3s_agents
+        - k3s_install
+
+  post_tasks:
+
+    # -------------------------------------------------------------------------
+    # Aguardar agent estar Ready no server
+    # -------------------------------------------------------------------------
+
+    - name: "K3s Agent | Aguardar agent {{ ansible_hostname }} estar Ready no cluster"
+      ansible.builtin.command:
+        cmd: >
+          kubectl get node {{ ansible_hostname }}
+          --no-headers
+          --kubeconfig={{ k3s_kubeconfig }}
+      register: agent_node_status
+      retries: "{{ k3s_ready_retries }}"
+      delay: "{{ k3s_ready_delay }}"
+      until: "'Ready' in agent_node_status.stdout"
+      changed_when: false
+      failed_when:
+        - agent_node_status.rc != 0
+        - "'Ready' not in agent_node_status.stdout"
+      delegate_to: "{{ groups['k3s_server'][0] }}"
+      tags:
+        - k3s_agents
+
+    - name: "K3s Agent | Exibir status do agent"
+      ansible.builtin.debug:
+        msg: "Agent {{ ansible_hostname }} esta: {{ agent_node_status.stdout | default('desconhecido') }}"
+      tags:
+        - k3s_agents
+
+    - name: "K3s Agent | Exibir todos os nos do cluster apos adicionar agent"
+      ansible.builtin.command:
+        cmd: kubectl get nodes -o wide --kubeconfig={{ k3s_kubeconfig }}
+      register: all_nodes_status
+      changed_when: false
+      delegate_to: "{{ groups['k3s_server'][0] }}"
+      run_once: true
+      tags:
+        - k3s_agents
+
+    - name: "K3s Agent | Status do cluster"
+      ansible.builtin.debug:
+        msg: "{{ all_nodes_status.stdout_lines }}"
+      run_once: true
+      tags:
+        - k3s_agents

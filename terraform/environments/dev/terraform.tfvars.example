@@ -1,0 +1,53 @@
+# =============================================================================
+# terraform.tfvars.example
+#
+# Copie este arquivo para terraform.tfvars e preencha com os valores reais.
+# NUNCA commitar o terraform.tfvars — ele esta no .gitignore.
+#
+# Alternativa recomendada: exportar as variaveis sensiveis como TF_VAR_*:
+#   export TF_VAR_vsphere_user="administrator@vsphere.local"
+#   export TF_VAR_vsphere_password="minha-senha"
+#   export TF_VAR_ssh_public_key="$(cat ~/.ssh/id_ed25519_vsphere.pub)"
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Credenciais vSphere (sensiveis — usar TF_VAR_* ou Vault em producao)
+# -----------------------------------------------------------------------------
+
+# vsphere_user     = "administrator@vsphere.local"
+# vsphere_password = "<SENHA_DO_VCENTER>"
+# vsphere_server   = "<IP_OU_FQDN_DO_VCENTER>"
+
+# -----------------------------------------------------------------------------
+# Infraestrutura vSphere — ajustar para o seu ambiente
+# -----------------------------------------------------------------------------
+
+# datacenter    = "dc-lab"
+# cluster       = "cluster-lab"
+# datastore     = "datastore-lab"
+# network_name  = "VM Network"
+# template_name = "ubuntu-2204-template"
+
+# -----------------------------------------------------------------------------
+# SSH — acesso Ansible nas VMs
+# -----------------------------------------------------------------------------
+
+# ssh_public_key       = "<CONTEUDO_DE_~/.ssh/id_ed25519_vsphere.pub>"
+# ssh_private_key_path = "~/.ssh/id_ed25519_vsphere"
+
+# -----------------------------------------------------------------------------
+# Identificacao do laboratorio
+# -----------------------------------------------------------------------------
+
+# lab_id      = "lab-vmware-01"
+# lab_owner   = "jose.mussauer"
+# environment = "dev"
+# project     = "infra-lab-vmware"
+
+# -----------------------------------------------------------------------------
+# Topologia K3s — IPs na subnet 10.10.1.0/24
+# -----------------------------------------------------------------------------
+
+# k3s_server_ip = "10.10.1.10"
+# k3s_agent_ips = ["10.10.1.11", "10.10.1.12"]
+# gateway       = "10.10.1.1"

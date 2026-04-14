@@ -1,0 +1,108 @@
+---
+# =============================================================================
+# tasks/configure.yml — configuracao pos-instalacao do K3s
+# =============================================================================
+
+- name: "K3s config | Garantir diretorio de configuracao do K3s"
+  ansible.builtin.file:
+    path: "{{ k3s_config_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  tags:
+    - k3s_config
+
+- name: "K3s config | Garantir diretorio de dados do K3s"
+  ansible.builtin.file:
+    path: "{{ k3s_data_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+  tags:
+    - k3s_config
+
+# -----------------------------------------------------------------------
+# Configurar kubeconfig para o usuario padrao (ubuntu)
+# -----------------------------------------------------------------------
+
+- name: "K3s config | Ajustar permissoes do kubeconfig K3s (server)"
+  ansible.builtin.file:
+    path: "{{ k3s_kubeconfig }}"
+    owner: root
+    group: root
+    mode: "{{ k3s_kubeconfig_mode }}"
+  when:
+    - k3s_exec_mode == "server"
+    - ansible_facts['os_family'] == "Debian"
+  tags:
+    - k3s_config
+
+- name: "K3s config | Criar diretorio .kube para usuario ubuntu"
+  ansible.builtin.file:
+    path: "{{ k3s_kube_dir }}"
+    state: directory
+    owner: ubuntu
+    group: ubuntu
+    mode: "0700"
+  when: k3s_exec_mode == "server"
+  tags:
+    - k3s_config
+
+- name: "K3s config | Copiar kubeconfig para ~/.kube/config do usuario ubuntu"
+  ansible.builtin.copy:
+    src: "{{ k3s_kubeconfig }}"
+    dest: "{{ k3s_kube_dir }}/config"
+    remote_src: true
+    owner: ubuntu
+    group: ubuntu
+    mode: "0600"
+  when: k3s_exec_mode == "server"
+  tags:
+    - k3s_config
+
+- name: "K3s config | Configurar KUBECONFIG no perfil do usuario ubuntu"
+  ansible.builtin.lineinfile:
+    path: "{{ k3s_user_home }}/.bashrc"
+    line: 'export KUBECONFIG="{{ k3s_kube_dir }}/config"'
+    regexp: '^export KUBECONFIG='
+    state: present
+    create: true
+    owner: ubuntu
+    group: ubuntu
+    mode: "0644"
+  when: k3s_exec_mode == "server"
+  tags:
+    - k3s_config
+
+# -----------------------------------------------------------------------
+# Aguardar o node estar Ready
+# -----------------------------------------------------------------------
+
+- name: "K3s config | Aguardar no server estar Ready"
+  ansible.builtin.command:
+    cmd: >
+      kubectl get node {{ ansible_hostname }}
+      --no-headers
+      --kubeconfig={{ k3s_kubeconfig }}
+  register: node_status
+  retries: "{{ k3s_ready_retries }}"
+  delay: "{{ k3s_ready_delay }}"
+  until: "'Ready' in node_status.stdout"
+  changed_when: false
+  failed_when:
+    - node_status.rc != 0
+    - "'Ready' not in node_status.stdout"
+  when: k3s_exec_mode == "server"
+  tags:
+    - k3s_config
+
+- name: "K3s config | Exibir status do no"
+  ansible.builtin.debug:
+    msg: "No {{ ansible_hostname }} esta: {{ node_status.stdout | default('aguardando...') }}"
+  when:
+    - k3s_exec_mode == "server"
+    - node_status is defined
+  tags:
+    - k3s_config

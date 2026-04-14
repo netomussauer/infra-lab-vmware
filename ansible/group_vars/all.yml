@@ -1,0 +1,64 @@
+---
+# =============================================================================
+# group_vars/all.yml — variaveis aplicadas a todos os hosts do inventario
+# =============================================================================
+
+# Identificacao do laboratorio — equivalente as tags obrigatorias do Terraform
+lab_id: "lab-vmware-01"
+lab_owner: "jose.mussauer"
+environment: "dev"
+managed_by: "ansible"
+project: "infra-lab-vmware"
+
+# -----------------------------------------------------------------------------
+# K3s
+# -----------------------------------------------------------------------------
+k3s_version: "v1.29.3+k3s1"
+k3s_config_dir: "/etc/rancher/k3s"
+k3s_data_dir: "/var/lib/rancher/k3s"
+k3s_server_token_file: "/var/lib/rancher/k3s/server/node-token"
+k3s_kubeconfig: "/etc/rancher/k3s/k3s.yaml"
+
+# Rede K3s interna
+pod_network_cidr: "10.42.0.0/16"
+service_cidr: "10.43.0.0/16"
+k3s_flannel_backend: "vxlan"
+
+# Componentes opcionais do K3s (false = manter habilitado, true = desabilitar)
+k3s_disable_traefik: false
+k3s_disable_servicelb: false
+k3s_disable_local_storage: false
+
+# -----------------------------------------------------------------------------
+# Sistema
+# -----------------------------------------------------------------------------
+timezone: "America/Sao_Paulo"
+
+ntp_servers:
+  - "0.br.pool.ntp.org"
+  - "1.br.pool.ntp.org"
+
+# Modulos de kernel necessarios para containerd e networking de pods
+kernel_modules:
+  - overlay
+  - br_netfilter
+
+# Parametros sysctl para Kubernetes/K3s
+sysctl_params:
+  net.bridge.bridge-nf-call-iptables: 1
+  net.bridge.bridge-nf-call-ip6tables: 1
+  net.ipv4.ip_forward: 1
+  vm.swappiness: 0
+
+# Pacotes base a instalar em todos os nos
+base_packages:
+  - curl
+  - wget
+  - git
+  - jq
+  - ca-certificates
+  - gnupg
+  - apt-transport-https
+  - chrony
+  - net-tools
+  - bash-completion

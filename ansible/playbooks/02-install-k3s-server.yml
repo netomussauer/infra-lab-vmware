@@ -1,0 +1,157 @@
+---
+# =============================================================================
+# 02-install-k3s-server.yml — instalacao e configuracao do K3s Server
+#
+# Executa em: k3s_server
+# Idempotente: verifica binario antes de instalar, aguarda porta e node Ready
+# =============================================================================
+
+- name: "Instalar e configurar K3s Server"
+  hosts: k3s_server
+  become: true
+  gather_facts: true
+
+  pre_tasks:
+    - name: "K3s Server | Definir modo de execucao como server"
+      ansible.builtin.set_fact:
+        k3s_exec_mode: "server"
+      tags:
+        - always
+
+  roles:
+    - role: k3s
+      tags:
+        - k3s_server
+        - k3s_install
+
+  post_tasks:
+
+    # -------------------------------------------------------------------------
+    # Aguardar API K3s disponivel
+    # -------------------------------------------------------------------------
+
+    - name: "K3s Server | Aguardar porta 6443 (API K3s) estar disponivel"
+      ansible.builtin.wait_for:
+        host: "{{ ansible_host }}"
+        port: "{{ k3s_api_port }}"
+        state: started
+        timeout: "{{ k3s_install_timeout }}"
+      delegate_to: localhost
+      become: false
+      tags:
+        - k3s_server
+
+    # -------------------------------------------------------------------------
+    # Aguardar no server estar Ready
+    # -------------------------------------------------------------------------
+
+    - name: "K3s Server | Aguardar no server estar Ready"
+      ansible.builtin.command:
+        cmd: >
+          kubectl get node {{ ansible_hostname }}
+          --no-headers
+          --kubeconfig={{ k3s_kubeconfig }}
+      register: server_node_status
+      retries: "{{ k3s_ready_retries }}"
+      delay: "{{ k3s_ready_delay }}"
+      until: "'Ready' in server_node_status.stdout"
+      changed_when: false
+      failed_when:
+        - server_node_status.rc != 0
+        - "'Ready' not in server_node_status.stdout"
+      tags:
+        - k3s_server
+
+    # -------------------------------------------------------------------------
+    # Ler e armazenar token para uso pelos agents
+    # -------------------------------------------------------------------------
+
+    - name: "K3s Server | Ler token do no server"
+      ansible.builtin.slurp:
+        src: "{{ k3s_server_token_file }}"
+      register: k3s_token_raw
+      tags:
+        - k3s_server
+
+    - name: "K3s Server | Decodificar e armazenar token como fact global"
+      ansible.builtin.set_fact:
+        k3s_node_token: "{{ k3s_token_raw.content | b64decode | trim }}"
+      tags:
+        - k3s_server
+
+    # Compartilhar o token com todos os hosts do inventario
+    # Os agents vao ler via hostvars no playbook 03
+    - name: "K3s Server | Compartilhar token via hostvars (acessivel pelos agents)"
+      ansible.builtin.set_fact:
+        k3s_node_token: "{{ k3s_node_token }}"
+      delegate_to: "{{ item }}"
+      delegate_facts: true
+      loop: "{{ groups['k3s_agents'] }}"
+      tags:
+        - k3s_server
+
+    # -------------------------------------------------------------------------
+    # Configurar kubeconfig
+    # -------------------------------------------------------------------------
+
+    - name: "K3s Server | Ajustar permissoes do kubeconfig para leitura"
+      ansible.builtin.file:
+        path: "{{ k3s_kubeconfig }}"
+        owner: root
+        group: root
+        mode: "{{ k3s_kubeconfig_mode }}"
+      tags:
+        - k3s_server
+
+    - name: "K3s Server | Criar diretorio .kube para usuario ubuntu"
+      ansible.builtin.file:
+        path: "{{ k3s_kube_dir }}"
+        state: directory
+        owner: ubuntu
+        group: ubuntu
+        mode: "0700"
+      tags:
+        - k3s_server
+
+    - name: "K3s Server | Copiar kubeconfig para ~/.kube/config"
+      ansible.builtin.copy:
+        src: "{{ k3s_kubeconfig }}"
+        dest: "{{ k3s_kube_dir }}/config"
+        remote_src: true
+        owner: ubuntu
+        group: ubuntu
+        mode: "0600"
+      tags:
+        - k3s_server
+
+    # -------------------------------------------------------------------------
+    # Exibir status final
+    # -------------------------------------------------------------------------
+
+    - name: "K3s Server | Exibir status do cluster"
+      ansible.builtin.command:
+        cmd: kubectl get nodes -o wide --kubeconfig={{ k3s_kubeconfig }}
+      register: cluster_nodes
+      changed_when: false
+      tags:
+        - k3s_server
+
+    - name: "K3s Server | Status dos nos"
+      ansible.builtin.debug:
+        msg: "{{ cluster_nodes.stdout_lines }}"
+      tags:
+        - k3s_server
+
+    - name: "K3s Server | Exibir versao do K3s instalado"
+      ansible.builtin.command:
+        cmd: k3s --version
+      register: k3s_ver
+      changed_when: false
+      tags:
+        - k3s_server
+
+    - name: "K3s Server | Versao instalada"
+      ansible.builtin.debug:
+        msg: "{{ k3s_ver.stdout }}"
+      tags:
+        - k3s_server

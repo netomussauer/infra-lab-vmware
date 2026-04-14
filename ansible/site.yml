@@ -1,0 +1,39 @@
+---
+# =============================================================================
+# site.yml — orquestrador principal
+#
+# Executa todas as fases de configuracao na ordem correta.
+#
+# Uso:
+#   # Execucao completa
+#   ansible-playbook site.yml
+#
+#   # Execucao por fase (tags)
+#   ansible-playbook site.yml --tags prepare
+#   ansible-playbook site.yml --tags k3s_server
+#   ansible-playbook site.yml --tags k3s_agents
+#   ansible-playbook site.yml --tags post_install
+#
+#   # Dry-run obrigatorio antes da primeira execucao
+#   ansible-playbook site.yml --check --diff
+# =============================================================================
+
+- name: "Fase 1 — Preparar todos os nos"
+  import_playbook: playbooks/01-prepare-nodes.yml
+  tags:
+    - prepare
+
+- name: "Fase 2 — Instalar K3s Server"
+  import_playbook: playbooks/02-install-k3s-server.yml
+  tags:
+    - k3s_server
+
+- name: "Fase 3 — Juntar agents ao cluster"
+  import_playbook: playbooks/03-join-agents.yml
+  tags:
+    - k3s_agents
+
+- name: "Fase 4 — Pos-instalacao e validacao"
+  import_playbook: playbooks/04-post-install.yml
+  tags:
+    - post_install

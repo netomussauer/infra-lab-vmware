@@ -1,0 +1,18 @@
+---
+galaxy_info:
+  author: jose.mussauer
+  description: "Instala e configura K3s (server e agent) em Ubuntu 22.04 para ambiente VMware on-premises"
+  license: MIT
+  min_ansible_version: "2.14"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - "22.04"
+  galaxy_tags:
+    - kubernetes
+    - k3s
+    - vmware
+    - vsphere
+    - containers
+
+dependencies: []

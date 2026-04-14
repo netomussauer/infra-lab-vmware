@@ -1,0 +1,23 @@
+---
+# =============================================================================
+# tasks/main.yml — ponto de entrada da role k3s
+# Inclui os arquivos de tasks na ordem correta com tags para execucao seletiva
+# =============================================================================
+
+- name: "K3s | Incluir tasks de instalacao"
+  ansible.builtin.include_tasks:
+    file: install.yml
+    apply:
+      tags:
+        - k3s_install
+  tags:
+    - k3s_install
+
+- name: "K3s | Incluir tasks de configuracao"
+  ansible.builtin.include_tasks:
+    file: configure.yml
+    apply:
+      tags:
+        - k3s_config
+  tags:
+    - k3s_config

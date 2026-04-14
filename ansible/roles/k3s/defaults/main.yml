@@ -1,0 +1,44 @@
+---
+# =============================================================================
+# defaults/main.yml — variaveis de baixa precedencia da role k3s
+# Podem ser sobrescritas por group_vars, host_vars ou extra_vars (-e)
+# =============================================================================
+
+# Versao do K3s a instalar
+k3s_version: "v1.29.3+k3s1"
+
+# Modo de execucao: "server" ou "agent"
+# Sobrescrito por host_vars ou pelo playbook via set_fact
+k3s_exec_mode: "server"
+
+# Argumentos extras para o K3s server (alem dos definidos no config.yaml)
+k3s_server_extra_args: ""
+
+# Argumentos extras para o K3s agent
+k3s_agent_extra_args: ""
+
+# Componentes a desabilitar no server (lista de strings)
+# Ex.: ["traefik", "servicelb"]
+k3s_disable: []
+
+# Flannel backend: vxlan (padrao), wireguard-native, host-gw, none
+k3s_flannel_backend: "vxlan"
+
+# Habilitar cluster HA com embedded etcd (recomendado para producao)
+# Para lab com 1 server, manter false economiza recursos
+k3s_cluster_init: true
+
+# Timeouts e retentativas
+k3s_install_timeout: 300        # segundos para aguardar instalacao
+k3s_ready_retries: 30           # tentativas para aguardar node Ready
+k3s_ready_delay: 10             # segundos entre tentativas
+
+# Porta da API K3s
+k3s_api_port: 6443
+
+# Permissoes do kubeconfig (644 = leitura por todos os usuarios)
+k3s_kubeconfig_mode: "0644"
+
+# Diretorio .kube do usuario remoto
+k3s_user_home: "/home/ubuntu"
+k3s_kube_dir: "/home/ubuntu/.kube"
